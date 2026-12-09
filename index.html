@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Échecs">
+<meta name="theme-color" content="#2f8f5b">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Échecs</title>
+<style>
+  :root { --fond:#f3f5f7; --texte:#1c2630; --accent:#2f8f5b; --claire:#dfe8ee; --foncee:#5b7f95; }
+  body { font-family:-apple-system,"Helvetica Neue",sans-serif; max-width:520px; margin:0 auto; background:var(--fond); color:var(--texte);
+    padding:max(14px,env(safe-area-inset-top)) 14px max(14px,env(safe-area-inset-bottom)); }
+  #top { display:flex; justify-content:space-between; font-weight:600; margin-bottom:10px; }
+  h2 { margin:14px 0 8px; font-size:20px; }
+  nav { display:flex; gap:6px; margin-bottom:14px; }
+  nav button { flex:1; padding:11px 2px; border:0; border-radius:10px; background:#dde3e8; font-size:14px; color:var(--texte); }
+  nav button.actif { background:var(--accent); color:#fff; font-weight:600; }
+  #echiquier { display:grid; grid-template-columns:repeat(8,1fr); width:100%; aspect-ratio:1; border-radius:8px; overflow:hidden; }
+  .case { position:relative; display:flex; align-items:center; justify-content:center; font-size:min(9vw,46px); user-select:none; }
+  .claire { background:var(--claire); } .foncee { background:var(--foncee); }
+  .choisie { background:#f2d95c !important; }
+  .cible::after { content:""; position:absolute; width:28%; height:28%; border-radius:50%; background:rgba(0,0,0,.28); }
+  .blanc { color:#fff; text-shadow:0 0 2px #000,0 0 2px #000,0 0 3px #000; }
+  .noir { color:#111c26; }
+  #msg { margin:4px 0 12px; min-height:56px; font-size:16px; line-height:1.4; }
+  #actions { margin-top:14px; }
+  .btn { padding:12px 16px; border:0; border-radius:10px; background:var(--accent); color:#fff; font-size:15px; margin:0 6px 6px 0; }
+  .btn.gris { background:#8795a1; }
+  .niv { display:flex; justify-content:space-between; width:100%; text-align:left; padding:14px; margin-bottom:8px; border:0; border-radius:10px; background:#fff; font-size:16px; box-shadow:0 1px 3px rgba(0,0,0,.12); color:var(--texte); }
+  .niv:disabled { opacity:.45; } small { color:#6b7782; }
+  .carte { background:#fff; padding:14px; border-radius:10px; margin-bottom:10px; line-height:1.45; }
+  .alerte { background:#fff3cd; padding:10px 14px; border-radius:10px; margin-bottom:10px; }
+</style>
+</head>
+<body>
+<div id="top"></div>
+<nav>
+  <button id="t-parcours">Parcours</button><button id="t-partie">Partie</button>
+  <button id="t-revision">Réviser</button><button id="t-sauv">Sauvegarde</button>
+</nav>
+<main id="liste"></main>
+<div id="jeu" hidden><div id="msg"></div><div id="echiquier"></div><div id="actions"></div></div>
+<input type="file" id="fic" accept=".json,application/json" hidden>
+
+<script src="chess.js"></script>
+<script>
+// ====== CONTENU : unités > leçons > exercices (ajoute les tiens ici) ======
+// Types d'exercice : { mat:1 } = trouver le mat en un coup ; { cible:"e4" } = jouer un coup qui arrive sur cette case ;
+// { coups:["Nc7+"] } = jouer exactement ce coup (notation algébrique).
+const P = (fen, consigne, x) => Object.assign({ fen, consigne }, x);
+const MAT = "Trouve le mat en un coup.";
+const UNITES = [
+ { titre:"Les pièces", lecons:[
+  { id:"mouv", titre:"Comment bougent les pièces",
+    texte:"Chaque pièce a sa façon de se déplacer : la tour en ligne droite, le fou en diagonale, le cavalier en « L » (il saute par-dessus les autres pièces), la dame comme une tour et un fou réunis, le pion vers l'avant (de deux cases à son premier coup).",
+    exos:[
+     P("4k3/8/8/8/8/8/8/R3K3 w - - 0 1","Amène la tour en a8.",{cible:"a8"}),
+     P("4k3/8/8/8/8/8/8/2B1K3 w - - 0 1","Amène le fou en h6.",{cible:"h6"}),
+     P("4k3/8/8/8/8/8/8/1N2K3 w - - 0 1","Amène le cavalier en c3.",{cible:"c3"}),
+     P("4k3/8/8/8/8/8/8/3QK3 w - - 0 1","Amène la dame en h5.",{cible:"h5"}),
+     P("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1","Avance le pion de deux cases, en e4.",{cible:"e4"}) ] },
+  { id:"capt", titre:"Capturer",
+    texte:"Pour capturer, une pièce se place sur la case de la pièce adverse, qui disparaît. Avant de capturer, vérifie toujours si la pièce est défendue : sinon, tu gagnes du matériel gratuitement.",
+    exos:[
+     P("4k3/8/8/3p4/8/2N5/8/4K3 w - - 0 1","Prends le pion noir avec ton cavalier.",{cible:"d5"}),
+     P("4k3/8/8/8/3q4/8/8/3RK3 w - - 0 1","La dame noire n'est pas défendue : prends-la !",{cible:"d4"}) ] } ] },
+ { titre:"Les mats élémentaires", lecons:[
+  { id:"mat-tour", titre:"Mater avec les tours",
+    texte:"Le but du jeu est de mater le roi : il est attaqué et ne peut ni fuir, ni capturer l'attaquant, ni se protéger. Les tours sont redoutables sur les bords de l'échiquier.",
+    exos:[
+     P("k7/8/1K6/8/8/8/8/7R w - - 0 1",MAT,{mat:1}),
+     P("6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1",MAT+" (mat du couloir)",{mat:1}),
+     P("6k1/R7/8/8/8/8/8/1R4K1 w - - 0 1",MAT,{mat:1}) ] },
+  { id:"mat-dame", titre:"Dame et cavalier",
+    texte:"La dame, aidée de son roi, mate très vite. Le cavalier peut aussi donner un mat spectaculaire quand le roi est entouré de ses propres pièces : le mat étouffé.",
+    exos:[
+     P("7k/5Q2/6K1/8/8/8/8/8 w - - 0 1",MAT,{mat:1}),
+     P("6rk/6pp/8/6N1/8/8/8/6K1 w - - 0 1",MAT+" (mat étouffé)",{mat:1}) ] },
+  { id:"berger", titre:"Le coup du berger",
+    texte:"Un piège classique des débutants : la dame et le fou visent ensemble le point faible f7, protégé uniquement par le roi.",
+    exos:[ P("r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",MAT,{mat:1}) ] } ] },
+ { titre:"Premières tactiques", lecons:[
+  { id:"fourchette", titre:"La fourchette",
+    texte:"Une fourchette, c'est une pièce (souvent un cavalier) qui attaque deux pièces adverses en même temps. L'adversaire ne peut en sauver qu'une.",
+    exos:[ P("r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1","Trouve la fourchette qui attaque le roi et la tour.",{coups:["Nc7+"]}) ] } ] }
+];
+const LEC = {}, ID = {};
+UNITES.forEach(u => u.lecons.forEach(l => { LEC[l.id] = l; l.exos.forEach((e, i) => { e.id = l.id + "-" + i; e.lecon = l; ID[e.id] = e; }); }));
+
+// ====== OUTILS ======
+const $ = id => document.getElementById(id);
+const G = { k:"♚", q:"♛", r:"♜", b:"♝", n:"♞", p:"♟\uFE0E" };
+const msg = h => $("msg").innerHTML = h, actions = h => $("actions").innerHTML = h;
+const vue = v => { $("liste").hidden = v !== "liste"; $("jeu").hidden = v !== "jeu"; };
+const auj = () => new Date().toLocaleDateString("sv");
+let jeu, exo = null, lecon = null, idx = 0, sel = null, cibles = [], verrou = false, rate = false, enRev = false, niv = 1;
+
+// ====== PROGRESSION (enregistrée sur l'appareil) + RÉPÉTITION ESPACÉE ======
+const CLE = "echecs-v2";
+let S = Object.assign({ fait:{}, sr:{}, xp:0, jours:[], sauv:0 }, JSON.parse(localStorage.getItem(CLE) || "{}"));
+const sauve = () => localStorage.setItem(CLE, JSON.stringify(S));
+const JOURS = [0, 1, 2, 4, 8, 16];   // intervalles de révision (en jours)
+function noter(id, ok) {
+  const c = S.sr[id] || { b:0 };
+  c.b = ok ? Math.min(c.b + 1, 5) : 0;
+  c.due = Date.now() + JOURS[c.b] * 864e5;
+  S.sr[id] = c;
+}
+function gagner(xp) {
+  S.xp += xp;
+  if (!S.jours.includes(auj())) S.jours.push(auj());
+  sauve(); entete();
+}
+const aReviser = () => Object.keys(S.sr).filter(id => ID[id] && S.sr[id].due <= Date.now());
+function serie() {
+  let n = 0, d = new Date();
+  if (!S.jours.includes(auj())) d.setDate(d.getDate() - 1);
+  while (S.jours.includes(d.toLocaleDateString("sv"))) { n++; d.setDate(d.getDate() - 1); }
+  return n;
+}
+function entete() {
+  $("top").innerHTML = `<span>🔥 ${serie()} jour${serie() > 1 ? "s" : ""}</span><span>⭐ ${S.xp} XP</span>`;
+  const n = aReviser().length;
+  $("t-revision").textContent = "Réviser" + (n ? " (" + n + ")" : "");
+}
+
+// ====== ÉCHIQUIER ======
+function dessiner() {
+  const E = $("echiquier"); E.innerHTML = "";
+  jeu.board().forEach((ligne, r) => ligne.forEach((p, c) => {
+    const sq = "abcdefgh"[c] + (8 - r), d = document.createElement("div");
+    d.className = "case " + ((r + c) % 2 ? "foncee" : "claire") + (sq === sel ? " choisie" : "") + (cibles.includes(sq) ? " cible" : "");
+    if (p) { d.textContent = G[p.type]; d.classList.add(p.color === "w" ? "blanc" : "noir"); }
+    d.onclick = () => clic(sq);
+    E.appendChild(d);
+  }));
+}
+function clic(sq) {
+  if (verrou) return;
+  if (sel && cibles.includes(sq)) {
+    const m = jeu.move({ from:sel, to:sq, promotion:"q" });
+    sel = null; cibles = []; dessiner();
+    return exo ? apresExo(m) : apresPartie();
+  }
+  const p = jeu.get(sq);
+  if (p && p.color === jeu.turn()) { sel = sq; cibles = jeu.moves({ square:sq, verbose:true }).map(m => m.to); }
+  else { sel = null; cibles = []; }
+  dessiner();
+}
+
+// ====== ONGLETS ======
+function onglet(n) {
+  ["parcours", "partie", "revision", "sauv"].forEach(x => $("t-" + x).classList.toggle("actif", x === n));
+  exo = null; enRev = false; entete();
+  if (n === "parcours") accueil(); else if (n === "partie") choixNiveau();
+  else if (n === "revision") revision(); else ecranSauv();
+}
+function accueil() {
+  vue("liste");
+  let h = "", ok = true;
+  if (S.xp > 0 && Date.now() - S.sauv > 7 * 864e5) h += `<div class="alerte">💾 Pense à sauvegarder ta progression (onglet Sauvegarde).</div>`;
+  UNITES.forEach(u => {
+    h += `<h2>${u.titre}</h2>`;
+    u.lecons.forEach(l => {
+      const n = l.exos.filter(e => S.fait[e.id]).length, fini = n === l.exos.length;
+      h += `<button class="niv" ${ok ? "" : "disabled"} onclick="intro('${l.id}')"><span>${fini ? "✅" : ok ? "▶️" : "🔒"} ${l.titre}</span><small>${n}/${l.exos.length}</small></button>`;
+      if (!fini) ok = false;
+    });
+  });
+  $("liste").innerHTML = h;
+}
+
+// ====== LEÇONS ET EXERCICES ======
+function intro(id) {
+  lecon = LEC[id]; vue("liste");
+  $("liste").innerHTML = `<h2>${lecon.titre}</h2><div class="carte">${lecon.texte}</div>
+    <button class="btn" onclick="lancer(0)">Commencer</button><button class="btn gris" onclick="onglet('parcours')">Retour</button>`;
+}
+function lancer(i) {
+  idx = i; exo = lecon.exos[i]; jeu = new Chess(exo.fen);
+  rate = false; sel = null; cibles = []; verrou = false; vue("jeu");
+  msg(`<small>${lecon.titre} · exercice ${i + 1}/${lecon.exos.length}</small><br><b>${exo.consigne}</b>`);
+  actions(`<button class="btn gris" onclick="indice()">💡 Indice</button><button class="btn gris" onclick="onglet('${enRev ? "revision" : "parcours"}')">Quitter</button>`);
+  dessiner();
+}
+const reussi = (e, m) => e.mat ? jeu.in_checkmate() : e.cible ? m.to === e.cible : e.coups.includes(m.san);
+function indice() {
+  if (verrou) return;
+  for (const m of jeu.moves({ verbose:true })) {
+    const r = jeu.move(m), bon = reussi(exo, r); jeu.undo();
+    if (bon) { sel = r.from; cibles = []; dessiner(); return; }
+  }
+}
+function apresExo(m) {
+  verrou = true;
+  if (reussi(exo, m)) {
+    noter(exo.id, !rate); S.fait[exo.id] = true; gagner(rate ? 5 : 10);
+    const fin = idx + 1 >= lecon.exos.length && !enRev;
+    msg(fin ? `🎉 <b>Leçon terminée !</b> Bravo.` : `✅ <b>Bien joué !</b>`);
+    actions(`<button class="btn" onclick="${enRev ? "revision()" : fin ? "onglet('parcours')" : `lancer(${idx + 1})`}">Continuer</button>`);
+  } else {
+    rate = true; msg("❌ Ce n'est pas le bon coup. Réessaie.");
+    setTimeout(() => { jeu.undo(); verrou = false; dessiner(); }, 900);
+  }
+}
+function revision() {
+  exo = null; const due = aReviser(); entete();
+  if (!due.length) {
+    vue("liste");
+    $("liste").innerHTML = "<h2>Révision</h2><div class='carte'>Rien à réviser pour l'instant 🎉<br>Les exercices que tu réussis reviennent ici au bon moment : le lendemain, puis après 2, 4, 8 et 16 jours.</div>";
+    return;
+  }
+  const e = ID[due[0]]; lecon = e.lecon; enRev = true; lancer(lecon.exos.indexOf(e));
+}
+
+// ====== PARTIE CONTRE L'ORDINATEUR (tu joues les blancs) ======
+const NIV = [{ n:"Facile", p:0, b:200 }, { n:"Moyen", p:1, b:40 }, { n:"Difficile", p:2, b:10 }];
+const VAL = { p:100, n:320, b:330, r:500, q:900, k:0 };
+function evaluer() {
+  let s = 0;
+  for (const l of jeu.board()) for (const x of l) if (x) s += (x.color === "w" ? 1 : -1) * VAL[x.type];
+  return s;
+}
+function nega(d, a, b) {
+  if (jeu.in_checkmate()) return -99999 - d;
+  if (jeu.game_over()) return 0;
+  if (d === 0) return (jeu.turn() === "w" ? 1 : -1) * evaluer();
+  for (const m of jeu.moves()) {
+    jeu.move(m); const s = -nega(d - 1, -b, -a); jeu.undo();
+    if (s > a) a = s;
+    if (a >= b) break;
+  }
+  return a;
+}
+function choixNiveau() {
+  vue("liste");
+  $("liste").innerHTML = "<h2>Jouer une partie</h2><div class='carte'>Tu joues les blancs. Choisis la force de l'adversaire :</div>"
+    + NIV.map((x, i) => `<button class="niv" onclick="nouvellePartie(${i})">${x.n}</button>`).join("");
+}
+function nouvellePartie(i) {
+  niv = i; jeu = new Chess(); sel = null; cibles = []; verrou = false; exo = null; vue("jeu");
+  msg(`Niveau ${NIV[i].n}. À toi !`);
+  actions(`<button class="btn" onclick="choixNiveau()">Nouvelle partie</button><button class="btn gris" onclick="annuler()">↩ Annuler</button>`);
+  dessiner();
+}
+function annuler() {
+  if (verrou) return;
+  if (jeu.turn() === "w") { jeu.undo(); jeu.undo(); } else jeu.undo();
+  sel = null; cibles = []; msg("Coup annulé. À toi !"); dessiner();
+}
+function finPartie() {
+  if (jeu.in_checkmate()) {
+    if (jeu.turn() === "b") { msg("🏆 Échec et mat, tu as gagné ! +20 XP"); gagner(20); } else msg("Échec et mat : l'ordinateur gagne.");
+    return true;
+  }
+  if (jeu.game_over()) { msg("Partie nulle."); return true; }
+  return false;
+}
+function apresPartie() {
+  if (finPartie()) return;
+  verrou = true; msg("L'ordinateur réfléchit…"); setTimeout(coupOrdi, 300);
+}
+function coupOrdi() {
+  const N = NIV[niv]; let best = null, bs = -Infinity;
+  for (const m of jeu.moves()) {
+    jeu.move(m); const s = -nega(N.p, -Infinity, Infinity) + Math.random() * N.b; jeu.undo();
+    if (s > bs) { bs = s; best = m; }
+  }
+  jeu.move(best); verrou = false; dessiner();
+  if (!finPartie()) msg(jeu.in_check() ? "Échec ! À toi." : "À toi.");
+}
+
+// ====== SAUVEGARDE MANUELLE (fichier à ranger dans iCloud Drive) ======
+function ecranSauv() {
+  vue("liste");
+  const d = S.sauv ? new Date(S.sauv).toLocaleString("fr-FR") : "jamais";
+  $("liste").innerHTML = `<h2>Sauvegarde</h2>
+    <div class="carte">Ta progression est enregistrée sur cet appareil. Pour la retrouver sur un autre, sauvegarde-la dans un fichier (choisis « Enregistrer dans Fichiers » puis un dossier iCloud Drive), puis restaure-la sur l'autre appareil.<br><br><small>Dernière sauvegarde : ${d}</small></div>
+    <button class="btn" onclick="sauver()">💾 Sauvegarder</button>
+    <button class="btn gris" onclick="$('fic').click()">📂 Restaurer</button>`;
+}
+async function sauver() {
+  const f = new File([JSON.stringify(S)], "echecs-progression.json", { type:"application/json" });
+  try {
+    if (navigator.canShare && navigator.canShare({ files:[f] })) await navigator.share({ files:[f] });
+    else { const a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); }
+  } catch (e) { return; }
+  S.sauv = Date.now(); sauve(); ecranSauv();
+}
+$("fic").onchange = async ev => {
+  const f = ev.target.files[0]; ev.target.value = "";
+  if (!f) return;
+  try {
+    const d = JSON.parse(await f.text());
+    if (!d.fait || !d.sr) throw 0;
+    if (!confirm("Remplacer la progression de cet appareil par celle du fichier ?")) return;
+    S = Object.assign({ fait:{}, sr:{}, xp:0, jours:[], sauv:0 }, d); sauve(); onglet("parcours");
+  } catch (e) { alert("Ce fichier n'est pas une sauvegarde valide."); }
+};
+
+// ====== DÉMARRAGE ======
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js");
+if (typeof Chess === "undefined") document.body.innerHTML = "<p>Le fichier chess.js est introuvable : il doit se trouver dans le même dossier que index.html.</p>";
+else {
+  ["parcours", "partie", "revision", "sauv"].forEach(x => $("t-" + x).onclick = () => onglet(x));
+  onglet("parcours");
+}
+</script>
+</body>
+</html>
